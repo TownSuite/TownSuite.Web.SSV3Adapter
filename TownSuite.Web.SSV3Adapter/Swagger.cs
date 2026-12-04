@@ -5,10 +5,9 @@ using System.Reflection;
 using System.Reflection.Emit;
 using System.Text;
 using Microsoft.AspNetCore.Mvc.TagHelpers;
-using Microsoft.OpenApi.Any;
+using System.Text.Json.Nodes;
 using Newtonsoft.Json;
-using Microsoft.OpenApi.Models;
-using Microsoft.OpenApi.Writers;
+using Microsoft.OpenApi;
 
 namespace TownSuite.Web.SSV3Adapter;
 
@@ -95,7 +94,7 @@ internal class Swagger
             Description = _description
         };
         swaggerDoc.Components = new OpenApiComponents();
-        swaggerDoc.Components.Schemas = new SortedDictionary<string, OpenApiSchema>();
+        swaggerDoc.Components.Schemas = new SortedDictionary<string, IOpenApiSchema>();
         swaggerDoc.Paths = new OpenApiPaths();
         
         foreach (var service in sortedServiceInfo)
@@ -123,15 +122,15 @@ internal class Swagger
 
             var requestSchema = new OpenApiSchema
             {
-                Type = "object",
+                Type = JsonSchemaType.Object,
                 Description = descriptionAttribute?.Description ?? "",
-                Properties = new SortedDictionary<string, OpenApiSchema>()
+                Properties = new SortedDictionary<string, IOpenApiSchema>()
             };
 
             var responseSchema = new OpenApiSchema
             {
-                Type = "object",
-                Properties = new SortedDictionary<string, OpenApiSchema>()
+                Type = JsonSchemaType.Object,
+                Properties = new SortedDictionary<string, IOpenApiSchema>()
             };
 
             foreach (var prop in requestProperties)
@@ -167,20 +166,19 @@ internal class Swagger
             {
                 swaggerDoc.Paths.Add($"{_options.RoutePath}/{endpointName}", new OpenApiPathItem()
                 {
-                    Operations = new SortedDictionary<OperationType, OpenApiOperation>()
+                    Operations = new Dictionary<HttpMethod, OpenApiOperation>()
                     {
-                        [OperationType.Post] = new OpenApiOperation()
+                        [HttpMethod.Post] = new OpenApiOperation()
                         {
                             RequestBody = new OpenApiRequestBody()
                             {
-                                Content = new SortedDictionary<string, OpenApiMediaType>()
+                                Content = new SortedDictionary<string, IOpenApiMediaType>()
                                 {
                                     ["application/json"] = new OpenApiMediaType()
                                     {
-                                        Schema = new OpenApiSchema()
-                                        {
-                                            Reference = GetSchemaReference(theNamespace, endpointName, requestProp)
-                                        }
+                                        Schema = GetSchemaReference(swaggerDoc, theNamespace, endpointName,
+                                                     requestProp)
+                                                 ?? new OpenApiSchema()
                                     }
                                 }
                             },
@@ -189,16 +187,16 @@ internal class Swagger
                                 ["200"] = new OpenApiResponse()
                                 {
                                     Description = "Success",
-                                    Content = new SortedDictionary<string, OpenApiMediaType>()
+                                    Content = new SortedDictionary<string, IOpenApiMediaType>()
                                     {
                                         ["application/json"] = new OpenApiMediaType()
                                         {
-                                            Schema = new OpenApiSchema()
-                                            {
-                                                Reference = GetSchemaReference(responseNamespace, responseName,
-                                                    responseProp),
-                                                Type = GetSchemaType(responseProp)
-                                            }
+                                            Schema = GetSchemaReference(swaggerDoc, responseNamespace,
+                                                         responseName, responseProp)
+                                                     ?? new OpenApiSchema()
+                                                     {
+                                                         Type = GetSchemaType(responseProp)
+                                                     }
                                         }
                                     }
                                 },
@@ -249,32 +247,32 @@ internal class Swagger
         return sb.ToString();
     }
 
-    private static string GetSchemaType(Type type)
+    private static JsonSchemaType? GetSchemaType(Type type)
     {
         // If the type is a built-in type, return null
         if (type == typeof(string))
         {
-            return "string";
+            return JsonSchemaType.String;
         }
         else if (type == typeof(decimal) || type == typeof(double) || type == typeof(float))
         {
-            return "number";
+            return JsonSchemaType.Number;
         }
         else if (type == typeof(int))
         {
-            return "integer";
+            return JsonSchemaType.Integer;
         }
         else if (type == typeof(bool))
         {
-            return "boolean";
+            return JsonSchemaType.Boolean;
         }
         else if (type == typeof(DateTime))
         {
-            return "string";
+            return JsonSchemaType.String;
         }
         else if (type.IsPrimitive || type == typeof(object))
         {
-            return "object";
+            return JsonSchemaType.Object;
         }
 
         return null;
@@ -297,7 +295,8 @@ internal class Swagger
         }
     }
 
-    private static OpenApiReference GetSchemaReference(string? objectNamespace, string name, Type type)
+    private static IOpenApiSchema? GetSchemaReference(OpenApiDocument swaggerDoc, string? objectNamespace,
+        string name, Type type)
     {
         // If the type is a built-in type, return null
         if (type.IsPrimitive || type == typeof(string) || type == typeof(decimal) || type == typeof(DateTime) ||
@@ -306,14 +305,10 @@ internal class Swagger
             return null;
         }
 
-        return new OpenApiReference()
-        {
-            Id = $"{objectNamespace}.{name}",
-            Type = ReferenceType.Schema
-        };
+        return new OpenApiSchemaReference($"{objectNamespace}.{name}", swaggerDoc);
     }
 
-    private OpenApiSchema GetOpenApiSchema(Type type, int level, HashSet<Type> processedTypes,
+    private IOpenApiSchema GetOpenApiSchema(Type type, int level, HashSet<Type> processedTypes,
         OpenApiDocument swaggerDoc)
     {
         if (level > 10)
@@ -328,45 +323,45 @@ internal class Swagger
 
         if (type == typeof(string))
         {
-            return new OpenApiSchema { Type = "string" };
+            return new OpenApiSchema { Type = JsonSchemaType.String };
         }
 
         if (type == typeof(int) || type == typeof(long) || type == typeof(short) || type == typeof(byte))
         {
-            return new OpenApiSchema { Type = "integer" };
+            return new OpenApiSchema { Type = JsonSchemaType.Integer };
         }
 
         if (type == typeof(bool))
         {
-            return new OpenApiSchema { Type = "boolean" };
+            return new OpenApiSchema { Type = JsonSchemaType.Boolean };
         }
 
         if (type == typeof(DateTime))
         {
-            return new OpenApiSchema { Type = "string" };
+            return new OpenApiSchema { Type = JsonSchemaType.String };
         }
 
         if (type == typeof(decimal) || type == typeof(double) || type == typeof(float))
         {
-            return new OpenApiSchema { Type = "number" };
+            return new OpenApiSchema { Type = JsonSchemaType.Number };
         }
 
-        if(type ==typeof(int[])) return new OpenApiSchema { Type = "array", Items = new OpenApiSchema { Type = "integer" } };
-        if(type ==typeof(string[])) return new OpenApiSchema { Type = "array", Items = new OpenApiSchema { Type = "string" } };
-        if(type ==typeof(decimal[])) return new OpenApiSchema { Type = "array", Items = new OpenApiSchema { Type = "number" } };
-        if(type ==typeof(double[])) return new OpenApiSchema { Type = "array", Items = new OpenApiSchema { Type = "number" } };
-        if(type ==typeof(float[])) return new OpenApiSchema { Type = "array", Items = new OpenApiSchema { Type = "number" } };
-        if(type ==typeof(DateTime[])) return new OpenApiSchema { Type = "array", Items = new OpenApiSchema { Type = "string" } };
-        if(type ==typeof(bool[])) return new OpenApiSchema { Type = "array", Items = new OpenApiSchema { Type = "boolean" } };
-        if(type == typeof(byte[])) return new OpenApiSchema { Type = "string", Format = "byte" };
-        if (type == typeof(System.Guid)) return new OpenApiSchema { Type = "string", Format = "uuid" };
-        if (type == typeof(System.DateTimeOffset)) return new OpenApiSchema { Type = "string", Format = "date-time" };
-        if(type == typeof(System.Char)) return new OpenApiSchema { Type = "string", Format = "char" };
+        if(type ==typeof(int[])) return new OpenApiSchema { Type = JsonSchemaType.Array, Items = new OpenApiSchema { Type = JsonSchemaType.Integer } };
+        if(type ==typeof(string[])) return new OpenApiSchema { Type = JsonSchemaType.Array, Items = new OpenApiSchema { Type = JsonSchemaType.String } };
+        if(type ==typeof(decimal[])) return new OpenApiSchema { Type = JsonSchemaType.Array, Items = new OpenApiSchema { Type = JsonSchemaType.Number } };
+        if(type ==typeof(double[])) return new OpenApiSchema { Type = JsonSchemaType.Array, Items = new OpenApiSchema { Type = JsonSchemaType.Number } };
+        if(type ==typeof(float[])) return new OpenApiSchema { Type = JsonSchemaType.Array, Items = new OpenApiSchema { Type = JsonSchemaType.Number } };
+        if(type ==typeof(DateTime[])) return new OpenApiSchema { Type = JsonSchemaType.Array, Items = new OpenApiSchema { Type = JsonSchemaType.String } };
+        if(type ==typeof(bool[])) return new OpenApiSchema { Type = JsonSchemaType.Array, Items = new OpenApiSchema { Type = JsonSchemaType.Boolean } };
+        if(type == typeof(byte[])) return new OpenApiSchema { Type = JsonSchemaType.String, Format = "byte" };
+        if (type == typeof(System.Guid)) return new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" };
+        if (type == typeof(System.DateTimeOffset)) return new OpenApiSchema { Type = JsonSchemaType.String, Format = "date-time" };
+        if(type == typeof(System.Char)) return new OpenApiSchema { Type = JsonSchemaType.String, Format = "char" };
         
         return GetCustomObjectOpenApiSchema(type, level, processedTypes, swaggerDoc);
     }
 
-    private OpenApiSchema GetCustomObjectOpenApiSchema(Type type, int level, HashSet<Type> processedTypes,
+    private IOpenApiSchema GetCustomObjectOpenApiSchema(Type type, int level, HashSet<Type> processedTypes,
         OpenApiDocument swaggerDoc)
     {
         if (type == typeof(System.Object)) return null;
@@ -377,7 +372,7 @@ internal class Swagger
         {
             return new OpenApiSchema
             {
-                Type = "string"
+                Type = JsonSchemaType.String
             };
         }
         
@@ -386,7 +381,7 @@ internal class Swagger
         {
             return new OpenApiSchema
             {
-                Type = "string",
+                Type = JsonSchemaType.String,
                 Format = "duration"
             };
         }
@@ -405,8 +400,8 @@ internal class Swagger
         {
             var keyValuePairSchema = new OpenApiSchema
             {
-                Type = "object",
-                Properties = new SortedDictionary<string, OpenApiSchema>()
+                Type = JsonSchemaType.Object,
+                Properties = new SortedDictionary<string, IOpenApiSchema>()
             };
 
             var keyType = type.GetGenericArguments()[0];
@@ -432,8 +427,8 @@ internal class Swagger
         {
             var tupleSchema = new OpenApiSchema
             {
-                Type = "object",
-                Properties = new SortedDictionary<string, OpenApiSchema>()
+                Type = JsonSchemaType.Object,
+                Properties = new SortedDictionary<string, IOpenApiSchema>()
             };
 
             var tupleArguments = type.GetGenericArguments();
@@ -454,8 +449,8 @@ internal class Swagger
         {
             var tupleSchema = new OpenApiSchema
             {
-                Type = "object",
-                Properties = new SortedDictionary<string, OpenApiSchema>()
+                Type = JsonSchemaType.Object,
+                Properties = new SortedDictionary<string, IOpenApiSchema>()
             };
 
             var tupleArguments = type.GetGenericArguments();
@@ -476,11 +471,11 @@ internal class Swagger
         {
             return new OpenApiSchema
             {
-                Type = "array",
+                Type = JsonSchemaType.Array,
                 Items = new OpenApiSchema
                 {
-                    Type = "string",
-                    Enum = Enum.GetNames(typeof(DayOfWeek)).Select(name => new OpenApiString(name)).ToList<IOpenApiAny>()
+                    Type = JsonSchemaType.String,
+                    Enum = Enum.GetNames(typeof(DayOfWeek)).Select(name => (JsonNode)JsonValue.Create(name)).ToList()
                 }
             };
         }
@@ -495,7 +490,7 @@ internal class Swagger
         {
             return new OpenApiSchema
             {
-                Type = "array",
+                Type = JsonSchemaType.Array,
                 Items = GetOpenApiSchema(type.GetGenericArguments()[0], level + 1, processedTypes, swaggerDoc)
             };
         }
@@ -505,21 +500,18 @@ internal class Swagger
         {
             return new OpenApiSchema
             {
-                Type = "object",
+                Type = JsonSchemaType.Object,
                 AdditionalProperties = GetOpenApiSchema(type.GetGenericArguments()[1], level + 1, processedTypes, swaggerDoc)
             };
         }
         
-        // If the type is a custom object
+        // If the type is a custom object. The full definition is registered once under
+        // components/schemas and every usage points at it with a $ref.
+        var schemaId = $"{type.Namespace}.{type.Name}";
         var schema = new OpenApiSchema
         {
-            Type = "object",
-            Properties = new SortedDictionary<string, OpenApiSchema>(),
-            Reference = new OpenApiReference()
-            {
-                Id = $"{type.Namespace}.{type.Name}",
-                Type = ReferenceType.Schema,
-            }
+            Type = JsonSchemaType.Object,
+            Properties = new SortedDictionary<string, IOpenApiSchema>()
         };
 
         processedTypes.Add(type);
@@ -535,12 +527,11 @@ internal class Swagger
             }
         }
 
-        if (!swaggerDoc.Components.Schemas.ContainsKey($"{type.Namespace}.{type.Name}"))
+        if (!swaggerDoc.Components.Schemas.ContainsKey(schemaId))
         {
-            swaggerDoc.Components.Schemas.Add($"{type.Namespace}.{type.Name}",
-                schema);
+            swaggerDoc.Components.Schemas.Add(schemaId, schema);
         }
 
-        return schema;
+        return new OpenApiSchemaReference(schemaId, swaggerDoc);
     }
 }
