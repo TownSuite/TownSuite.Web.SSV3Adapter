@@ -19,7 +19,7 @@ public class SwaggerTest
         Assert.That(results.json,
             Is.EqualTo(
                 @"{
-  ""openapi"": ""3.0.1"",
+  ""openapi"": ""3.0.4"",
   ""info"": {
     ""title"": ""title"",
     ""description"": ""description"",
