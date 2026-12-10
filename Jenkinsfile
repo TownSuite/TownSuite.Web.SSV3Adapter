@@ -1,6 +1,14 @@
 
 library 'ts-jenkins-shared-library@main'
 
+// Jenkins builds every PR twice: pr-head (the branch tip) and pr-merge (the tip merged into main,
+// and the check branch protection requires). For Renovate PRs the head build adds nothing, so end
+// it before the pipeline starts.
+if (env.BRANCH_NAME?.endsWith('-head') && (env.CHANGE_BRANCH ?: '').startsWith('renovate/')) {
+  echo "Skipping ${env.BRANCH_NAME}: the pr-merge build covers this Renovate PR."
+  return
+}
+
 // main and release branches start at most one build an hour instead of one per push: a push
 // that arrives inside the hour waits in the queue, later pushes fold into that one build, and
 // it builds the newest commit when the hour is up. A build started by hand is not held back
@@ -35,6 +43,10 @@ pipeline {
                 }
             }
         }    
+        // The build runs beside the AI code review rather than after it, so the review adds no time
+        // to the build and holds no build VM. The build stage is not re-indented under this block.
+        stage('Build and Review') {
+            parallel {
         stage('Pipeline') {
             agent { label townsuite_automation2.get_linux_label() }
             stages {
@@ -78,6 +90,22 @@ pipeline {
                         echo 'archiving artifacts'
                         script {
                             townsuite.archiveWithRetryAndLock('build/*.nupkg,build/parameterproperties.txt', 3)
+                        }
+                    }
+                }
+            }
+        }
+                stage('AI Code Review') {
+                    when {
+                        // Pull request builds only: the review needs a pull request to read and comment on.
+                        // Renovate PRs are version bumps; there is nothing for the reviewer to assess.
+                        expression { return env.BRANCH_NAME.startsWith('PR-') && !(env.CHANGE_BRANCH ?: '').startsWith('renovate/') }
+                    }
+                    // On an LXC agent of its own, which townsuite.ai_code_review() starts and stops. No agent
+                    // here: the helper places itself. It keeps the review advisory (unstable, never failed).
+                    steps {
+                        script {
+                            townsuite.ai_code_review()
                         }
                     }
                 }
