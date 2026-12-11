@@ -1,0 +1,146 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "dependencyDashboard": true,
+  "timezone": "America/Halifax",
+  "baseBranches": [
+    "main"
+  ],
+  "forkProcessing": "disabled",
+  "enabledManagers": [
+    "nuget",
+    "dockerfile",
+    "docker-compose",
+    "github-actions"
+  ],
+  "semanticCommits": "disabled",
+  "rebaseWhen": "conflicted",
+  "automerge": true,
+  "automergeType": "pr",
+  "platformAutomerge": true,
+  "labels": [
+    "dependencies",
+    "renovate"
+  ],
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 1,
+  "branchConcurrentLimit": 5,
+  "schedule": [
+    "* 18-21 * * 1"
+  ],
+  "automergeSchedule": [
+    "* 18-21 * * *"
+  ],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "schedule": [
+      "* 18-21 * * *"
+    ],
+    "minimumReleaseAge": null,
+    "internalChecksFilter": "none",
+    "prCreation": "immediate",
+    "labels": [
+      "dependencies",
+      "security"
+    ],
+    "commitMessagePrefix": "security:",
+    "dependencyDashboardApproval": false
+  },
+  "ignorePaths": [
+    "**/bin/**",
+    "**/obj/**",
+    "**/node_modules/**"
+  ],
+  "packageRules": [
+    {
+      "description": "No unattended majors. Surface on the dependency dashboard for a human to approve.",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true,
+      "automerge": false,
+      "labels": [
+        "dependencies",
+        "renovate",
+        "major-update"
+      ]
+    },
+    {
+      "description": "Legacy packages.config projects are frozen.",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchFileNames": [
+        "**/packages.config"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Packages released with the .NET runtime must not pass the highest target framework, net8.0;net10.0;net11.0 (net11.0). Other Microsoft.* packages (SqlClient, Test.Sdk, SMO, IdentityModel) version on their own, so they are not capped.",
+      "matchDatasources": [
+        "nuget"
+      ],
+      "matchPackageNames": [
+        "/^Microsoft\\.AspNetCore\\./",
+        "/^Microsoft\\.Extensions\\./",
+        "/^Microsoft\\.EntityFrameworkCore/",
+        "Microsoft.Data.Sqlite"
+      ],
+      "allowedVersions": "<12.0.0"
+    },
+    {
+      "description": "The .NET base images must stay on 11.0, the runtime the projects target (the example targets net11.0).",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "mcr.microsoft.com/dotnet/**"
+      ],
+      "allowedVersions": "/^11\\.0/"
+    },
+    {
+      "description": "NuGet non-major updates: one grouped maintenance PR.",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "nuget non-major",
+      "groupSlug": "nuget-non-major"
+    },
+    {
+      "description": "Docker base images, kept apart from NuGet so a bad image can be reverted on its own.",
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "groupName": "docker base images",
+      "groupSlug": "docker-base-images"
+    },
+    {
+      "description": "GitHub Actions (pinned to digests in dotnet.yml): one grouped PR.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "groupName": "github actions",
+      "groupSlug": "github-actions"
+    }
+  ]
+}
